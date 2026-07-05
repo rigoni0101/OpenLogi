@@ -18,9 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Known V1 limitations (follow-ups tracked in `progress.md`)
 
-- GUI `Ring` tab is a scaffold only — slot editor, first-bind modal and
-  live preview land in a follow-up. The TOML-config path is fully
-  working today.
 - Folder clicks expand the sub-ring **in-place** (no IPC re-open).
   This is correct for V1 but means ESC pops back one level rather
   than closing; a clean close requires the ring binary's main loop
@@ -34,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (window self-drops after the Open path's 1s sleep). Visual
   close-while-open lands when the ring binary adopts a real
   `NSApp.run()` loop.
+- GUI Ring tab: live preview + slot list + first-bind callout land in
+  V1. Slot-level picker commits `Action::Copy` as a placeholder; a
+  real slot-level popover ships in a follow-up.
 
 ## [0.6.18](https://github.com/AprilNEA/OpenLogi/compare/openlogi-core-v0.6.17...openlogi-core-v0.6.18) - 2026-06-29
 

@@ -18,6 +18,7 @@ use thiserror::Error;
 use crate::binding::{Action, Binding, ButtonId, GestureDirection, default_binding_for};
 use crate::device::{Capabilities, DeviceKind, DeviceModelInfo};
 use crate::paths::{self, PathsError};
+use crate::ring::Ring;
 
 /// The schema version the current build produces. Bumped on breaking layout
 /// changes; readers branch on the parsed value before consuming the rest of
@@ -436,6 +437,12 @@ pub struct DeviceConfig {
     /// (default) is the native direction, and is omitted from `config.toml`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub invert_scroll: bool,
+    /// Per-device Actions Rings (P1.x). Each ring has a stable id (V1: only
+    /// `"primary"`); multiple rings on one device is allowed by the schema so a
+    /// future per-app overlay doesn't require a migration. Bindings reference
+    /// a ring id through `Action::OpenActionsRing(id)`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub action_rings: BTreeMap<String, Ring>,
 }
 
 /// `skip_serializing_if` helper for plain `bool` fields whose default is
@@ -483,6 +490,8 @@ struct RawDeviceConfig {
     smartshift: Option<SmartShift>,
     #[serde(default)]
     invert_scroll: bool,
+    #[serde(default)]
+    action_rings: BTreeMap<String, Ring>,
 }
 
 impl From<RawDeviceConfig> for DeviceConfig {
@@ -526,6 +535,7 @@ impl From<RawDeviceConfig> for DeviceConfig {
             lighting: raw.lighting,
             smartshift: raw.smartshift,
             invert_scroll: raw.invert_scroll,
+            action_rings: raw.action_rings,
         }
     }
 }
@@ -968,6 +978,19 @@ impl Config {
             .entry(device_key.to_string())
             .or_default()
             .invert_scroll = invert;
+    }
+
+    /// The configured `"primary"` action ring for `device_key`, or `None` when
+    /// the device is unknown **or** no `"primary"` entry is configured.
+    ///
+    /// Callers should treat both `None` and `Some(&empty Ring)` as
+    /// "ring with no slots" — the distinction between "device never seen"
+    /// and "device seen but unconfigured" is intentionally not surfaced.
+    #[must_use]
+    pub fn action_rings_for(&self, device_key: &str) -> Option<&Ring> {
+        self.devices
+            .get(device_key)
+            .and_then(|d| d.action_rings.get("primary"))
     }
 }
 
@@ -1715,5 +1738,97 @@ Back = \"Copy\"
         );
         // ...and the bad owner degraded to inference (HID++ button default here).
         assert_eq!(cfg.gesture_owner("2b042"), Some(ButtonId::GestureButton));
+    }
+
+    #[test]
+    fn action_rings_roundtrip_through_toml() {
+        use crate::ring::{IconSource, Ring, RingSlot, RingSlotKind};
+        use std::collections::BTreeMap;
+
+        let mut rings = BTreeMap::new();
+        rings.insert(
+            "primary".to_string(),
+            Ring {
+                slots: vec![
+                    RingSlot {
+                        kind: RingSlotKind::Action(crate::binding::Action::Copy),
+                        label: Some("Copiar".into()),
+                        icon: Some(IconSource::Text("Copy".into())),
+                    },
+                    RingSlot {
+                        kind: RingSlotKind::Folder,
+                        label: Some("Mídia".into()),
+                        icon: Some(IconSource::Emoji("🎵".into())),
+                    },
+                ],
+                sub: BTreeMap::new(),
+            },
+        );
+        let mut cfg = Config::default();
+        cfg.devices
+            .entry("2b042".to_string())
+            .or_default()
+            .action_rings = rings;
+
+        let toml = toml::to_string(&cfg).expect("serialize");
+        assert!(toml.contains("[devices.2b042.action_rings.primary]"));
+
+        let parsed: Config = toml::from_str(&toml).expect("parse");
+        let ring = parsed.action_rings_for("2b042").expect("ring present");
+        assert_eq!(ring.slots.len(), 2);
+        assert_eq!(ring.slots[0].label.as_deref(), Some("Copiar"));
+        assert_eq!(
+            ring.slots[1].icon.as_ref().unwrap(),
+            &IconSource::Emoji("🎵".into())
+        );
+        assert_eq!(ring.sub.len(), 0);
+    }
+
+    #[test]
+    fn file_icon_source_roundtrips_path() {
+        use crate::ring::{IconSource, Ring, RingSlot, RingSlotKind};
+        use std::collections::BTreeMap;
+        use std::path::PathBuf;
+
+        let mut cfg = Config::default();
+        let mut rings = BTreeMap::new();
+        rings.insert(
+            "primary".to_string(),
+            Ring {
+                slots: vec![RingSlot {
+                    kind: RingSlotKind::Action(crate::binding::Action::Paste),
+                    label: None,
+                    icon: Some(IconSource::File(PathBuf::from("/tmp/paste.png"))),
+                }],
+                sub: BTreeMap::new(),
+            },
+        );
+        cfg.devices
+            .entry("2b042".to_string())
+            .or_default()
+            .action_rings = rings;
+
+        let toml = toml::to_string(&cfg).expect("serialize");
+        let parsed: Config = toml::from_str(&toml).expect("parse");
+        assert_eq!(
+            parsed.action_rings_for("2b042").unwrap().slots[0].icon,
+            Some(IconSource::File(PathBuf::from("/tmp/paste.png")))
+        );
+    }
+
+    #[test]
+    fn missing_action_rings_field_loads_as_empty() {
+        // Older configs (written before this task) have no `action_rings` field.
+        // The accessor must return None for such cases — the absence is
+        // indistinguishable from "no ring configured".
+        let toml = r#"
+schema_version = 3
+
+[devices.2b042]
+[devices.2b042.bindings]
+Back = "BrowserBack"
+"#;
+        let cfg: Config = toml::from_str(toml).expect("parse");
+        assert!(cfg.action_rings_for("2b042").is_none());
     }
 }

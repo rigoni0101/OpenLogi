@@ -32,6 +32,7 @@ members = [
     "crates/openlogi-agent",
     "crates/openlogi-gui",
     "crates/openlogi-hook",
+    "crates/openlogi-ring",
     "xtask",
 ]
 

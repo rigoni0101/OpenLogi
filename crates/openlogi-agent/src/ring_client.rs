@@ -5,7 +5,6 @@
 //! V1 is macOS-only; the spawn helper gates on `#[cfg(target_os = "macos")]`
 //! (other platforms fall back to a no-op + warning).
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
@@ -13,19 +12,8 @@ use std::writeln;
 
 use anyhow::{Context, Result};
 use openlogi_core::paths::ring_socket_path;
-use openlogi_core::ring::RingSlot;
+use openlogi_core::ring::OpenRing;
 use serde::{Deserialize, Serialize};
-
-/// The wire-protocol payload sent to `openlogi-ring` over its listener socket.
-/// `slots` + `sub` describe the ring to render; `x`/`y` are the cursor position
-/// the ring anchors to (screen coords).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OpenRing {
-    pub slots: Vec<RingSlot>,
-    pub sub: BTreeMap<u8, Vec<RingSlot>>,
-    pub x: f32,
-    pub y: f32,
-}
 
 /// Placeholder for the reverse channel (`openlogi-ring` → agent) carrying the
 /// bound `Action` after a slot pick. Unused in V1 — the listener for the
@@ -98,6 +86,8 @@ fn spawn_ring_binary_if_needed_platform() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[test]
@@ -111,7 +101,7 @@ mod tests {
     fn try_open_fails_with_helpful_error_when_socket_missing() {
         // With a path that certainly doesn't exist, try_open should return
         // an error mentioning the socket path.
-        let result = try_open(OpenRing {
+        let result = try_open(openlogi_core::ring::OpenRing {
             slots: vec![],
             sub: BTreeMap::new(),
             x: 0.0,

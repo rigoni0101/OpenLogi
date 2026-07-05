@@ -11,7 +11,8 @@ use tokio::sync::Mutex;
 use tokio::time::sleep;
 use tracing::{debug, error, info, warn};
 
-use crate::ring_client::{OpenRing, spawn_ring_binary_if_needed, try_open};
+use crate::ring_client::{spawn_ring_binary_if_needed, try_open};
+use openlogi_core::ring::OpenRing;
 
 pub fn spawn(mut rx: RingReceiver, orchestrator: Arc<Mutex<Orchestrator>>) {
     tokio::spawn(async move {

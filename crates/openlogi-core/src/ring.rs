@@ -45,6 +45,20 @@ pub enum IconSource {
     File(PathBuf),
 }
 
+/// Wire-protocol payload sent over the `openlogi-ring.sock` Unix-domain
+/// socket from the agent to the ring overlay binary. `slots` + `sub`
+/// describe the ring to render; `x`/`y` are the cursor position the ring
+/// anchors to (screen coords). Lives in `openlogi-core` because both the
+/// agent (sender) and the ring binary (receiver) need to import it — putting
+/// it in `openlogi-agent` would create a circular dependency.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenRing {
+    pub slots: Vec<RingSlot>,
+    pub sub: BTreeMap<u8, Vec<RingSlot>>,
+    pub x: f32,
+    pub y: f32,
+}
+
 #[must_use]
 pub fn slot_centers(radius: f32) -> [(f32, f32); 8] {
     let mut out = [(0.0, 0.0); 8];

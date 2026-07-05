@@ -17,6 +17,10 @@
 
 mod launch_agent;
 mod pairing;
+#[cfg(unix)]
+mod ring_client;
+#[cfg(unix)]
+mod ring_poller;
 mod self_restart;
 mod server;
 #[cfg(target_os = "macos")]
@@ -138,6 +142,14 @@ async fn run(config: Config) {
     // reload / status) and mutated by the watcher select loop, so it lives
     // behind an async mutex. Locks are brief (a map rebuild or a clone).
     let orchestrator = Arc::new(Mutex::new(Orchestrator::new(config)));
+    // Spawn the ring poller. We pass `Arc::clone(&orchestrator)` so the poller
+    // and the watcher loop share the same orchestrator mutex — `take_ring_receiver`
+    // is take-once, so it must be called here, before the receiver half can be
+    // moved out from under the poller.
+    #[cfg(unix)]
+    if let Some(ring_rx) = orchestrator.lock().await.take_ring_receiver() {
+        ring_poller::spawn(ring_rx, Arc::clone(&orchestrator));
+    }
     let shared = orchestrator.lock().await.shared();
     let hook_installed = Arc::new(AtomicBool::new(false));
 

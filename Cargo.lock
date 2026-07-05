@@ -4837,6 +4837,7 @@ dependencies = [
 name = "openlogi-agent"
 version = "0.6.18"
 dependencies = [
+ "anyhow",
  "futures",
  "interprocess",
  "objc2",
@@ -4848,6 +4849,8 @@ dependencies = [
  "openlogi-hid",
  "openlogi-hook",
  "plist",
+ "serde",
+ "serde_json",
  "sysinfo 0.38.4",
  "tarpc",
  "tokio",

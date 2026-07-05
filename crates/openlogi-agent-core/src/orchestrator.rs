@@ -152,6 +152,15 @@ impl Orchestrator {
         self.ring_receiver.take()
     }
 
+    /// Look up the configured ring for `device_key` — passthrough to
+    /// [`Config::action_rings_for`] so the ring poller (Task 7) can resolve
+    /// a request against the latest config without holding the config lock
+    /// separately.
+    #[must_use]
+    pub fn action_rings_for(&self, device_key: &str) -> Option<&openlogi_core::ring::Ring> {
+        self.config.action_rings_for(device_key)
+    }
+
     fn current_key(&self) -> Option<&str> {
         self.devices
             .get(self.current)

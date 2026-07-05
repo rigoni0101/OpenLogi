@@ -79,6 +79,20 @@ pub fn agent_socket_path() -> Result<PathBuf, PathsError> {
     Ok(runtime_dir()?.join("agent.sock"))
 }
 
+/// Path of the Unix-domain socket the agent connects to in order to talk
+/// to the `openlogi-ring` binary. Created in the runtime dir because it
+/// holds no persistent state and is cleared on every reboot.
+pub fn ring_socket_path() -> Result<PathBuf, PathsError> {
+    Ok(runtime_dir()?.join("openlogi-ring.sock"))
+}
+
+/// Path of the Unix-domain socket the `openlogi-ring` binary connects back to
+/// when a slot is selected (carries the bound `Action` back to the agent so
+/// it can dispatch via `openlogi_inject::execute`). Same dir as `ring_socket_path`.
+pub fn ring_callback_socket_path() -> Result<PathBuf, PathsError> {
+    Ok(runtime_dir()?.join("openlogi-ring-callback.sock"))
+}
+
 #[cfg(all(test, unix))]
 #[allow(clippy::expect_used, reason = "expect/unwrap are idiomatic in tests")]
 mod tests {

@@ -126,6 +126,15 @@ fn embed_agent_helper(root: &Path, app: &Path, xcode_env: &[(String, String)]) -
         .with_context(|| format!("could not create {}", helper_macos.display()))?;
     fs_err::copy(&agent_bin, helper_macos.join("openlogi-agent"))
         .with_context(|| "could not copy the agent binary into the helper bundle".to_string())?;
+
+    println!("==> ring binary (build)");
+    cmd!(sh, "cargo build -p openlogi-ring --release")
+        .envs(xcode_env.iter().map(|(key, value)| (key, value)))
+        .run()?;
+    let ring_bin = root.join("target/release/openlogi-ring");
+    ensure_file(&ring_bin)?;
+    fs_err::copy(&ring_bin, helper_macos.join("openlogi-ring"))
+        .with_context(|| "could not copy the ring binary into the helper bundle".to_string())?;
     let info_src = root.join("crates/openlogi-gui/bundle/agent-release/Info.plist");
     ensure_file(&info_src)?;
     let info_dst = helper.join("Contents/Info.plist");

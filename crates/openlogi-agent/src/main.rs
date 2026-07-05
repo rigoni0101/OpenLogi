@@ -217,6 +217,8 @@ async fn run(config: Config) {
                         shared.hook_maps.clone(),
                         shared.dpi_cycle.clone(),
                         shared.capture_channel.clone(),
+                        Some(shared.ring_channel.clone()),
+                        shared.current_device_key.clone(),
                     );
                     hook_installed.store(hook.is_some(), Ordering::Relaxed);
                 }

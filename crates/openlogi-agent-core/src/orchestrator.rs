@@ -20,6 +20,8 @@ use openlogi_hid::{CaptureChannel, DeviceRoute};
 use tracing::warn;
 
 use crate::DpiCycleState;
+use crate::RingChannel;
+use crate::RingReceiver;
 use crate::bindings::{bindings_for, gesture_bindings_for, oshook_gestures_for};
 use crate::device_order::DeviceStableId;
 use crate::hook_runtime::{HookMaps, SharedHookMaps};
@@ -61,6 +63,12 @@ pub struct SharedRuntime {
     /// Exclusive receiver access shared by HID++ capture and pairing. Capture
     /// and pairing must never open the same receiver HID node concurrently.
     pub receiver_access: ReceiverAccess,
+    /// The device key the hook should tag ring requests with. Updated on every
+    /// selection rebuild so the IPC poller knows which config device to load.
+    pub current_device_key: Arc<RwLock<Option<String>>>,
+    /// Sender half of the ring IPC channel. The hook enqueues a `RingRequest`
+    /// per `Action::OpenActionsRing` press; the IPC poller drains it (Task 7).
+    pub ring_channel: RingChannel,
 }
 
 /// Owns the config + device selection and keeps [`SharedRuntime`] in sync.
@@ -81,6 +89,10 @@ pub struct Orchestrator {
     /// next refresh re-applies volatile settings to every online device.
     reapply_all_next_refresh: bool,
     shared: SharedRuntime,
+    /// Receiver half of the ring IPC channel — handed to the IPC poller by
+    /// Task 7 via [`Self::take_ring_receiver`]. Not on `SharedRuntime` since
+    /// receivers aren't shared, just owned by the poller.
+    ring_receiver: Option<RingReceiver>,
 }
 
 /// See [`Orchestrator::inventory`] (the field) — the agent-side superset of
@@ -100,6 +112,7 @@ impl Orchestrator {
     /// the routes and presets.
     #[must_use]
     pub fn new(config: Config) -> Self {
+        let (ring_tx, ring_rx) = crate::ring_channel();
         let shared = SharedRuntime {
             hook_maps: Arc::new(RwLock::new(HookMaps::default())),
             gesture_bindings: Arc::new(RwLock::new(BTreeMap::new())),
@@ -109,6 +122,8 @@ impl Orchestrator {
             )),
             capture_channel: Arc::new(RwLock::new(None)),
             receiver_access: ReceiverAccess::default(),
+            current_device_key: Arc::new(RwLock::new(None)),
+            ring_channel: ring_tx,
         };
         let orch = Self {
             config,
@@ -118,6 +133,7 @@ impl Orchestrator {
             inventory: InventoryState::Pending,
             reapply_all_next_refresh: false,
             shared,
+            ring_receiver: Some(ring_rx),
         };
         orch.rebuild();
         orch
@@ -127,6 +143,13 @@ impl Orchestrator {
     #[must_use]
     pub fn shared(&self) -> SharedRuntime {
         self.shared.clone()
+    }
+
+    /// Hand the ring IPC receiver to the poller (Task 7). Take-once: a second
+    /// `take` returns `None` so the poller can tell it was already wired in.
+    #[must_use]
+    pub fn take_ring_receiver(&mut self) -> Option<RingReceiver> {
+        self.ring_receiver.take()
     }
 
     fn current_key(&self) -> Option<&str> {
@@ -174,6 +197,14 @@ impl Orchestrator {
                 capabilities: None,
             },
             "dpi_cycle",
+        );
+        // Publish the selected device key so the hook can tag ring requests
+        // before any button press. `None` here means "no device selected" —
+        // the hook then drops the ring press with a warning.
+        write_value(
+            &self.shared.current_device_key,
+            key.map(str::to_owned),
+            "current_device_key",
         );
         self.shared.thumbwheel_sensitivity.store(
             self.config.app_settings.thumbwheel_sensitivity,

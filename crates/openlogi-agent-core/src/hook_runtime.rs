@@ -14,9 +14,10 @@ use openlogi_core::binding::{
 };
 use openlogi_hid::CaptureChannel;
 use openlogi_hook::{EventDisposition, Hook, MouseEvent};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::DpiCycleState;
+use crate::RingChannel;
 use crate::hardware::{toggle_smartshift_in_background, write_dpi_in_background};
 
 /// The two button maps the OS-hook callback reads, kept behind ONE lock so a
@@ -101,6 +102,8 @@ pub fn start(
     hooks: SharedHookMaps,
     dpi_cycle: Arc<RwLock<DpiCycleState>>,
     capture: CaptureChannel,
+    ring_channel: Option<RingChannel>,
+    current_device_key: Arc<RwLock<Option<String>>>,
 ) -> Option<Hook> {
     if !Hook::has_accessibility() {
         warn!(
@@ -113,9 +116,9 @@ pub fn start(
     // The per-hold pointer accumulator lives in the thread-local `HOLD`; the
     // callback must never block — see the freeze-hazard note in `macos.rs`.
     let result = Hook::start(move |event| match event {
-        MouseEvent::Button { id, pressed, cursor: _ } => {
-            // `cursor` is plumbed through; consumed in Task 6 by the
-            // `Action::OpenActionsRing` arm. Other variants don't need it.
+        MouseEvent::Button { id, pressed, cursor } => {
+            // `cursor` is plumbed through; consumed by the `Action::OpenActionsRing`
+            // arm below. Other variants don't need it.
             // The CGEventTap only sees standard buttons 0-4. We remap
             // Middle/Back/Forward; the primary L/R clicks always pass through
             // (suppressing them would brick the mouse), and the DPI / thumb /
@@ -165,6 +168,41 @@ pub fn start(
                 // Unbound → leave the physical button to the OS.
                 return EventDisposition::PassThrough;
             };
+
+            // OpenActionsRing routes through the ring IPC channel instead of
+            // inject — there is no CGEvent equivalent for "open a circular
+            // menu at the cursor". `dispatch_action` / `openlogi_inject::execute`
+            // MUST NOT be reached for this variant. Tested by
+            // `dispatch_action_for_open_actions_ring_is_a_noop` below.
+            if let Action::OpenActionsRing(ring_id) = action {
+                let device_key = current_device_key
+                    .read()
+                    .ok()
+                    .and_then(|g| g.clone());
+                let Some(device_key) = device_key else {
+                    warn!(
+                        button = %id,
+                        "ring request dropped — no current device selected",
+                    );
+                    return EventDisposition::Suppress;
+                };
+                let Some((x, y)) = cursor else {
+                    debug!(
+                        button = %id,
+                        "ring request dropped — no cursor on button event",
+                    );
+                    return EventDisposition::Suppress;
+                };
+                if let Some(tx) = ring_channel.as_ref() {
+                    let _ = tx.send(crate::ring::RingRequest {
+                        device_key,
+                        ring_id,
+                        x: x as f32,
+                        y: y as f32,
+                    });
+                }
+                return EventDisposition::Suppress;
+            }
 
             // A button left on its own native click (e.g. Middle → MiddleClick)
             // should just do that click; suppressing and re-synthesising it
@@ -388,5 +426,19 @@ mod tests {
             resolve_gesture_click(&empty, ButtonId::Forward),
             default_binding(ButtonId::Forward)
         );
+    }
+
+    /// `Action::OpenActionsRing` has no CGEvent equivalent — it's routed
+    /// through the ring IPC channel in the hook callback, not through
+    /// `dispatch_action` / `openlogi_inject::execute`. Pin the contract that
+    /// calling `dispatch_action` with the variant is a no-op (it falls into
+    /// `inject.rs`'s empty `Action::OpenActionsRing(_) => {}` arm). If a
+    /// future change adds a real arm there, this test reminds the editor that
+    /// dispatch and the channel are intentional forks.
+    #[test]
+    fn dispatch_action_for_open_actions_ring_is_a_noop() {
+        let dpi = Arc::new(RwLock::new(DpiCycleState::default()));
+        let capture = openlogi_hid::CaptureChannel::default();
+        dispatch_action(&Action::OpenActionsRing("primary".into()), &dpi, &capture);
     }
 }

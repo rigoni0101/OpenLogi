@@ -264,6 +264,7 @@ mod tests {
     use openlogi_agent_core::receiver_access::ReceiverAccess;
 
     fn shared_runtime() -> SharedRuntime {
+        let (ring_tx, _ring_rx) = openlogi_agent_core::ring_channel();
         SharedRuntime {
             hook_maps: Arc::new(RwLock::new(HookMaps::default())),
             gesture_bindings: Arc::new(RwLock::new(BTreeMap::new())),
@@ -271,6 +272,8 @@ mod tests {
             thumbwheel_sensitivity: Arc::new(0.into()),
             capture_channel: Arc::new(RwLock::new(None)),
             receiver_access: ReceiverAccess::default(),
+            current_device_key: Arc::new(RwLock::new(None)),
+            ring_channel: ring_tx,
         }
     }
 

@@ -12,7 +12,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use openlogi_core::ring::RingSlot;
+use openlogi_core::ring::OpenRing;
 
 use crate::view::RingView;
 
@@ -27,7 +27,7 @@ pub const CENTER_BUTTON_RADIUS: f64 = 18.0;
 /// with `slots` painted by an `RingView` content view. Returns the window
 /// (caller drops it to close).
 pub fn show_ring_window(
-    slots: Vec<RingSlot>,
+    open: OpenRing,
     x: f64,
     y: f64,
 ) -> Result<Retained<NSWindow>> {
@@ -71,7 +71,7 @@ pub fn show_ring_window(
 
     // Install the ring's content view (Task 10).
     RingView::clear_state();
-    let view = RingView::show(slots, mtm);
+    let view = RingView::show(open.slots, open.sub, mtm);
     window.setContentView(Some(&view));
     window.setInitialFirstResponder(Some(&view));
 

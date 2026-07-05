@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use openlogi_core::binding::Action;
 use openlogi_core::paths::ring_callback_socket_path;
-use openlogi_core::ring::{RingSlot, RingSlotKind};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -45,11 +44,8 @@ pub fn send(message: RingToAgent) {
     let _ = stream.write_all(&body);
 }
 
-pub fn send_select(index: usize, slot: RingSlot) {
-    if let RingSlotKind::Action(action) = slot.kind {
-        send(RingToAgent::Selected { index: index as u8, action });
-    }
-    // Folder clicks are routed by Task 11; V1 here only handles actions.
+pub fn send_select(index: usize, action: Action) {
+    send(RingToAgent::Selected { index: index as u8, action });
 }
 
 pub fn send_cancel() {

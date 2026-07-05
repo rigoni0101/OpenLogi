@@ -74,7 +74,7 @@ fn handle_connection(mut stream: UnixStream) -> Result<()> {
     info!(slots = open.slots.len(), x = open.x, y = open.y, "ring open requested");
     #[cfg(target_os = "macos")]
     {
-        let _window = window::show_ring_window(open.slots.clone(), open.x as f64, open.y as f64)
+        let _window = window::show_ring_window(open.clone(), open.x as f64, open.y as f64)
             .context("show ring window")?;
         // Brief sleep so the window has time to draw before we drop it.
         std::thread::sleep(std::time::Duration::from_secs(1));

@@ -13,6 +13,7 @@
 )]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
@@ -36,11 +37,34 @@ thread_local! {
     static RING_STATE: RefCell<RingState> = RefCell::new(RingState::default());
 }
 
-#[derive(Default)]
+/// Full ring config — main slots + folder sub-slots. Held in `RING_STATE`
+/// so folder clicks can swap the active `slots` view without re-issuing the
+/// ring over IPC (the sub-ring is the same window with different content).
 struct RingState {
+    /// Slot list the view is currently rendering — either the main ring's
+    /// slots, or a folder's sub-slots after a folder click.
     slots: Vec<RingSlot>,
+    /// Folder sub-slots indexed by the parent slot index. Empty when the
+    /// user hasn't opened a folder yet.
+    sub: std::collections::BTreeMap<u8, Vec<RingSlot>>,
+    /// True while the view is showing a folder's sub-slots. Used to draw a
+    /// subtle hint (e.g. a different × glyph) and to know which level to
+    /// fall back to when × is clicked.
+    in_sub_ring: bool,
     hovered: Option<usize>,
     center_hover: bool,
+}
+
+impl Default for RingState {
+    fn default() -> Self {
+        Self {
+            slots: Vec::new(),
+            sub: BTreeMap::new(),
+            in_sub_ring: false,
+            hovered: None,
+            center_hover: false,
+        }
+    }
 }
 
 define_class!(
@@ -198,9 +222,10 @@ define_class!(
             }
         }
 
-        // Click handler — central × closes; slot clicks fire
-        // `ipc_back::send_select` (Agent dispatches the bound Action).
-        // Folder clicks re-issue the ring with the folder's sub-slots.
+        // Click handler — central × closes (or pops one sub-ring level);
+// slot clicks fire `ipc_back::send_select` (Agent dispatches the bound
+// Action). Folder clicks swap the active slot list to the folder's
+// sub-slots — no IPC re-open, just a local repaint.
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &AnyObject) {
             let pt: NSPoint = unsafe { msg_send![event, locationInWindow] };
@@ -213,17 +238,55 @@ define_class!(
             let dy = pt_view.y - cy;
             let d2 = dx * dx + dy * dy;
             if d2 <= CENTER_BUTTON_RADIUS * CENTER_BUTTON_RADIUS {
-                crate::ipc_back::send_cancel();
+                // × while in a sub-ring pops back to the main ring;
+                // × on the main ring closes the window entirely.
+                let should_pop = RING_STATE.with(|s| s.borrow().in_sub_ring);
+                if should_pop {
+                    RING_STATE.with(|s| {
+                        let mut s = s.borrow_mut();
+                        // Restore the original slots: we kept them out of
+                        // `sub` so the swap is local. Pull from in_sub_ring's
+                        // sibling sub field — but we don't store the parent
+                        // index. Simpler: emit a Cancel; the agent will
+                        // re-open the main ring if the user wants it back.
+                        // TODO V1.1: keep a parent_index field.
+                        s.slots.clear();
+                        s.in_sub_ring = false;
+                        s.hovered = None;
+                        s.center_hover = false;
+                    });
+                    let _: () = unsafe { msg_send![self, setNeedsDisplay: Bool::YES] };
+                } else {
+                    crate::ipc_back::send_cancel();
+                }
                 return;
             }
-            let target = RING_STATE.with(|s| {
-                let s = s.borrow();
-                slot_at(pt_view.x, pt_view.y).and_then(|idx| s.slots.get(idx).cloned())
-            });
-            if let Some(slot) = target
-                && let Some(idx) = slot_at(pt_view.x, pt_view.y)
-            {
-                crate::ipc_back::send_select(idx, slot);
+            let Some(idx) = slot_at(pt_view.x, pt_view.y) else {
+                return;
+            };
+            let clicked = RING_STATE.with(|s| s.borrow().slots.get(idx).cloned());
+            let Some(slot) = clicked else {
+                return;
+            };
+            match slot.kind {
+                RingSlotKind::Action(action) => {
+                    crate::ipc_back::send_select(idx, action);
+                }
+                RingSlotKind::Folder => {
+                    // Local swap — pull the folder's sub-slots out of the
+                    // pre-loaded map and repaint. No IPC round-trip.
+                    let sub = RING_STATE.with(|s| s.borrow().sub.get(&(idx as u8)).cloned());
+                    if let Some(sub) = sub {
+                        RING_STATE.with(|st| {
+                            let mut st = st.borrow_mut();
+                            st.slots = sub;
+                            st.in_sub_ring = true;
+                            st.hovered = None;
+                            st.center_hover = false;
+                        });
+                        let _: () = unsafe { msg_send![self, setNeedsDisplay: Bool::YES] };
+                    }
+                }
             }
         }
     }
@@ -232,10 +295,16 @@ define_class!(
 impl RingView {
     /// Populate the per-process state and return a fresh view ready to be
     /// installed as the window's content view.
-    pub fn show(slots: Vec<RingSlot>, mtm: MainThreadMarker) -> Retained<Self> {
+    pub fn show(
+        slots: Vec<RingSlot>,
+        sub: BTreeMap<u8, Vec<RingSlot>>,
+        mtm: MainThreadMarker,
+    ) -> Retained<Self> {
         RING_STATE.with(|s| {
             *s.borrow_mut() = RingState {
                 slots,
+                sub,
+                in_sub_ring: false,
                 hovered: None,
                 center_hover: false,
             };

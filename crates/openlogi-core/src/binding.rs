@@ -314,6 +314,8 @@ pub enum Category {
     Navigation,
     /// Lock screen, show desktop, system-level actions.
     System,
+    /// The `OpenActionsRing` action — surfaces the GUI's ring tab.
+    Ring,
 }
 
 impl Category {
@@ -330,6 +332,7 @@ impl Category {
             Category::Scroll => "SCROLL",
             Category::Navigation => "NAVIGATION",
             Category::System => "SYSTEM",
+            Category::Ring => "RING",
         }
     }
 }
@@ -472,6 +475,18 @@ pub enum Action {
     HorizontalScrollLeft,
     /// Synthesise a horizontal scroll-right tick.
     HorizontalScrollRight,
+
+    // ── Actions Ring ──────────────────────────────────────────────────────────
+
+    /// Open the named Actions Ring at the current cursor position. The string
+    /// identifies a ring defined under `devices.<key>.action_rings.<id>`.
+    /// V1 only ever uses `"primary"`; the parameter exists so a future
+    /// per-app overlay can name additional rings without a schema migration.
+    ///
+    /// Rendered and dispatched by the `openlogi-ring` binary; the agent only
+    /// routes the trigger through the IPC socket. See
+    /// `docs/superpowers/specs/2026-07-04-actions-ring-design.md`.
+    OpenActionsRing(String),
 
     // ── Custom ───────────────────────────────────────────────────────────────
     /// Replay an arbitrary recorded key chord (P1.3).
@@ -723,6 +738,7 @@ impl Action {
             Action::HorizontalScrollLeft => "Scroll Left".into(),
             Action::HorizontalScrollRight => "Scroll Right".into(),
             Action::CustomShortcut(combo) => combo.rendered_label(),
+            Action::OpenActionsRing(_) => "Open Actions Ring".into(),
         }
     }
 
@@ -776,6 +792,7 @@ impl Action {
             | Action::ScrollDown
             | Action::HorizontalScrollLeft
             | Action::HorizontalScrollRight => Category::Scroll,
+            Action::OpenActionsRing(_) => Category::Ring,
         }
     }
 
@@ -837,6 +854,8 @@ impl Action {
             Action::ScrollDown,
             Action::HorizontalScrollLeft,
             Action::HorizontalScrollRight,
+            // Actions Ring
+            Action::OpenActionsRing("primary".into()),
         ]
     }
 }
@@ -954,6 +973,32 @@ mod tests {
                 "catalog must not contain CustomShortcut"
             );
         }
+    }
+
+    #[test]
+    fn open_actions_ring_serializes_and_deserializes_with_string_id() {
+        let a = Action::OpenActionsRing("primary".into());
+        let toml = toml::to_string(&a).expect("ser");
+        assert_eq!(toml.trim(), r#"OpenActionsRing = "primary""#);
+        let back: Action = toml::from_str(&toml).expect("de");
+        assert_eq!(back, Action::OpenActionsRing("primary".into()));
+    }
+
+    #[test]
+    fn open_actions_ring_label_is_stable() {
+        assert_eq!(
+            Action::OpenActionsRing("primary".into()).label(),
+            "Open Actions Ring"
+        );
+    }
+
+    #[test]
+    fn open_actions_ring_is_in_its_own_category() {
+        use crate::binding::Category;
+        assert_eq!(
+            Action::OpenActionsRing("primary".into()).category(),
+            Category::Ring
+        );
     }
 
     // ── Binding (merged model) serde routing ──────────────────────────────────

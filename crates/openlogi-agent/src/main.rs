@@ -18,6 +18,8 @@
 mod launch_agent;
 mod pairing;
 #[cfg(unix)]
+mod ring_callback;
+#[cfg(unix)]
 mod ring_client;
 #[cfg(unix)]
 mod ring_poller;
@@ -183,6 +185,12 @@ async fn run(config: Config) {
         pairing: Arc::clone(&pairing),
     };
     tokio::spawn(server::run(server));
+
+    // Ring binary → agent callback listener (carries selected `Action`).
+    #[cfg(unix)]
+    if let Err(e) = ring_callback::spawn() {
+        warn!(error = %e, "could not start ring callback listener");
+    }
 
     // The CGEventTap hook is installed once Accessibility is granted and dropped
     // if it's revoked (the tap self-disables on revoke regardless; dropping the

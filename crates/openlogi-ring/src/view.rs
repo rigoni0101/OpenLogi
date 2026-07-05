@@ -157,6 +157,35 @@ define_class!(
                 let _: () = unsafe { msg_send![self, setNeedsDisplay: Bool::YES] };
             }
         }
+
+        // Click handler — central × closes; slot clicks fire
+        // `ipc_back::send_select` (Agent dispatches the bound Action).
+        // Folder clicks re-issue the ring with the folder's sub-slots.
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &AnyObject) {
+            let pt: NSPoint = unsafe { msg_send![event, locationInWindow] };
+            let pt_view: NSPoint = unsafe {
+                msg_send![self, convertPoint: pt, fromView: std::ptr::null::<AnyObject>()]
+            };
+            let cx = RING_SIZE / 2.0;
+            let cy = RING_SIZE / 2.0;
+            let dx = pt_view.x - cx;
+            let dy = pt_view.y - cy;
+            let d2 = dx * dx + dy * dy;
+            if d2 <= CENTER_BUTTON_RADIUS * CENTER_BUTTON_RADIUS {
+                crate::ipc_back::send_cancel();
+                return;
+            }
+            let target = RING_STATE.with(|s| {
+                let s = s.borrow();
+                slot_at(pt_view.x, pt_view.y).and_then(|idx| s.slots.get(idx).cloned())
+            });
+            if let Some(slot) = target
+                && let Some(idx) = slot_at(pt_view.x, pt_view.y)
+            {
+                crate::ipc_back::send_select(idx, slot);
+            }
+        }
     }
 );
 

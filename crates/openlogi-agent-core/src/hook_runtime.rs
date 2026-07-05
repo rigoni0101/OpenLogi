@@ -113,7 +113,9 @@ pub fn start(
     // The per-hold pointer accumulator lives in the thread-local `HOLD`; the
     // callback must never block — see the freeze-hazard note in `macos.rs`.
     let result = Hook::start(move |event| match event {
-        MouseEvent::Button { id, pressed } => {
+        MouseEvent::Button { id, pressed, cursor: _ } => {
+            // `cursor` is plumbed through; consumed in Task 6 by the
+            // `Action::OpenActionsRing` arm. Other variants don't need it.
             // The CGEventTap only sees standard buttons 0-4. We remap
             // Middle/Back/Forward; the primary L/R clicks always pass through
             // (suppressing them would brick the mouse), and the DPI / thumb /

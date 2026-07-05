@@ -14,6 +14,9 @@ pub mod hook_runtime;
 pub mod ipc;
 pub mod orchestrator;
 pub mod receiver_access;
+pub mod ring;
+
+pub use ring::{channel as ring_channel, RingChannel, RingReceiver, RingRequest};
 pub mod transport;
 pub mod watchers;
 

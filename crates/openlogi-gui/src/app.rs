@@ -1150,7 +1150,7 @@ fn ring_panel(pal: Palette, _cx: &mut Context<AppView>) -> impl IntoElement {
         .child(
             panel_card(
                 tr!("Ring"),
-                IconName::CircleDot,
+                IconName::CircleX,
                 pal,
                 div()
                     .text_color(pal.text_muted)

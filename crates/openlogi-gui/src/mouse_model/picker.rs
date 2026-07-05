@@ -340,6 +340,7 @@ pub(crate) fn action_icon_path(action: &Action) -> &'static str {
         Action::HorizontalScrollLeft => "action-icons/chevrons-left.svg",
         Action::HorizontalScrollRight => "action-icons/chevrons-right.svg",
         Action::CustomShortcut(_) => "action-icons/keyboard.svg",
+        Action::OpenActionsRing(_) => "action-icons/circle-dot.svg",
     }
 }
 

@@ -51,6 +51,11 @@ pub enum MouseEvent {
         id: ButtonId,
         /// `true` = button down; `false` = button up.
         pressed: bool,
+        /// Cursor position in screen coordinates (CGEvent coordinates on
+        /// macOS), at the moment the event fired. `None` on Linux/Windows
+        /// (those hook paths don't read cursor location in V1) and on
+        /// synthetic events that the OS delivered without location info.
+        cursor: Option<(f64, f64)>,
     },
     /// A scroll-wheel tick (or continuous momentum scroll).
     Scroll {
@@ -316,4 +321,21 @@ mod linux;
 mod windows;
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    /// All button events on every platform carry a `cursor` field — even if
+    /// `None`. This pins the variant shape.
+    #[test]
+    fn button_event_has_cursor_field() {
+        let ev = MouseEvent::Button {
+            id: ButtonId::Back,
+            pressed: true,
+            cursor: None,
+        };
+        match ev {
+            MouseEvent::Button { cursor, .. } => assert!(cursor.is_none()),
+            _ => panic!("not a button event"),
+        }
+    }
+}

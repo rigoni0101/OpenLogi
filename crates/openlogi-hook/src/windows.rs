@@ -244,7 +244,11 @@ fn translate_event(wparam: WPARAM, data: MSLLHOOKSTRUCT) -> Option<MouseEvent> {
             },
             _ => return None,
         };
-        return Some(MouseEvent::Button { id, pressed });
+        return Some(MouseEvent::Button {
+            id,
+            pressed,
+            cursor: None,
+        });
     }
 
     match wparam as u32 {

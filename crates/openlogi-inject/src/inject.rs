@@ -138,6 +138,9 @@ fn execute_linux(action: &Action) {
         Action::HorizontalScrollRight => linux::scroll(RelativeAxisCode::REL_HWHEEL, 3),
         // ── No-op ─────────────────────────────────────────────────────────
         Action::None => {}
+        // OpenActionsRing is dispatched via the ring channel in the agent's
+        // hook callback; openlogi_inject::execute is unreachable for it.
+        Action::OpenActionsRing(_) => {}
         // ── Custom shortcut ───────────────────────────────────────────────
         Action::CustomShortcut(combo) => {
             if combo.key_code == 0 {
@@ -173,6 +176,9 @@ fn execute_macos(action: &Action) {
     match action {
         // Suppressed input: captured but deliberately produces no event.
         Action::None => {}
+        // OpenActionsRing is dispatched via the ring channel in the agent's
+        // hook callback; openlogi_inject::execute is unreachable for it.
+        Action::OpenActionsRing(_) => {}
         // ── Mouse clicks: synthesise a click at the cursor ────────────────
         // Remapping a *different* button to a click lands here (e.g. Back →
         // MiddleClick). A button left on its own native click never reaches
@@ -344,6 +350,9 @@ fn execute_windows(action: &Action) {
         | Action::HorizontalScrollRight => windows::post_scroll(action),
         Action::CustomShortcut(combo) => windows::post_custom_shortcut(combo),
         Action::None => {}
+        // OpenActionsRing is dispatched via the ring channel in the agent's
+        // hook callback; openlogi_inject::execute is unreachable for it.
+        Action::OpenActionsRing(_) => {}
     }
 }
 

@@ -228,6 +228,7 @@ fn translate(event: &evdev::InputEvent, hires_scroll: bool) -> Option<MouseEvent
             Some(MouseEvent::Button {
                 id,
                 pressed: value != 0,
+                cursor: None,
             })
         }
         EventSummary::RelativeAxis(_, axis, value) => match axis {

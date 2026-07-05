@@ -1159,9 +1159,7 @@ fn ring_panel(pal: Palette, cx: &mut Context<AppView>) -> AnyElement {
             .values()
             .any(|a| matches!(a, Action::OpenActionsRing(_)))
     });
-    let open_ring_label = state
-        .and_then(|s| s.first_button_without_ring())
-        .map(|b| tr!("Bind %{name} → Open Actions Ring", name => b.label()));
+    let open_ring_label = state.and_then(|s| s.first_button_without_ring());
 
     div()
         .flex_1()
@@ -1184,13 +1182,60 @@ fn ring_panel(pal: Palette, cx: &mut Context<AppView>) -> AnyElement {
 
 fn empty_bind_callout_if_needed(
     has_ring_bind: bool,
-    label: Option<gpui::SharedString>,
+    target_button: Option<openlogi_core::binding::ButtonId>,
     pal: Palette,
 ) -> AnyElement {
     if has_ring_bind {
         return div().into_any_element();
     }
-    empty_bind_callout(label, pal)
+    empty_bind_callout(target_button, pal)
+}
+
+fn empty_bind_callout(
+    target_button: Option<openlogi_core::binding::ButtonId>,
+    pal: Palette,
+) -> AnyElement {
+    let button_id = target_button.unwrap_or(openlogi_core::binding::ButtonId::Back);
+    let label = tr!("No button bound to Open Actions Ring yet.");
+    div()
+        .w_full()
+        .p_3()
+        .rounded_md()
+        .bg(pal.surface_hover)
+        .border_1()
+        .border_color(rgb(theme::ACCENT_BLUE))
+        .child(
+            v_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(pal.text_primary)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .id(("bind-ring-button", 0u32))
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(theme::ACCENT_BLUE))
+                        .text_xs()
+                        .text_color(pal.text_primary)
+                        .cursor_pointer()
+                        .child(tr!("Bind %{name} → Open Actions Ring", name => button_id.label()))
+                        .on_click(move |_event, _window, cx| {
+                            cx.update_global::<AppState, _>(|state, _| {
+                                state.commit_binding(
+                                    button_id,
+                                    Action::OpenActionsRing("primary".into()),
+                                );
+                            });
+                            cx.refresh_windows();
+                        }),
+                ),
+        )
+        .into_any_element()
 }
 
 /// Live circular preview of the ring's slots, matching the binary's
@@ -1351,28 +1396,10 @@ fn pick_action_for_slot(_cx: &mut gpui::App) -> Option<Action> {
     Some(Action::Copy)
 }
 
-fn empty_bind_callout(label: Option<gpui::SharedString>, pal: Palette) -> AnyElement {
-    div()
-        .w_full()
-        .p_3()
-        .rounded_md()
-        .bg(pal.surface_hover)
-        .border_1()
-        .border_color(rgb(theme::ACCENT_BLUE))
-        .child(
-            h_flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(pal.text_primary)
-                        .child(
-                            label.unwrap_or_else(|| tr!("No button bound to Open Actions Ring yet.")),
-                        ),
-                ),
-        )
-        .into_any_element()
+fn _empty_bind_callout_legacy(_label: Option<gpui::SharedString>, _pal: Palette) -> AnyElement {
+    // Stub retained for backward compat — `empty_bind_callout_if_needed`
+    // now owns the real implementation.
+    div().into_any_element()
 }
 
 fn device_details_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {

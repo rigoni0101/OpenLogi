@@ -93,8 +93,14 @@ fn handle_connection(mut stream: UnixStream) -> Result<()> {
             {
                 let x = open.x as f64;
                 let y = open.y as f64;
-                let _window = window::show_ring_window(open, x, y)
+                let window = window::show_ring_window(open, x, y)
                     .context("show ring window")?;
+                // Stash the window so a Close command (re-press of the trigger)
+                // can close it from any thread. NSWindow.close() is one of the
+                // few AppKit methods Apple documents as thread-safe.
+                CURRENT_WINDOW.with(|cell| {
+                    *cell.borrow_mut() = Some(window);
+                });
                 // Brief sleep so the window has time to draw before we drop it.
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
@@ -104,16 +110,44 @@ fn handle_connection(mut stream: UnixStream) -> Result<()> {
             }
         }
         RingCommand::Close => {
-            // ponytail: V1 closes by window drop on the Open path's 1s
-            // sleep — re-pressing therefore opens a fresh ring rather than
-            // dismissing the current one. The flag toggling on the agent
-            // side is correct; the visual close-while-open lands when the
-            // ring binary adopts a real NSApp.run() loop in a follow-up.
-            info!("ring close requested — V1 no-op (ring window self-drops after Open's 1s sleep)");
+            // Close the currently-open NSWindow if any. `close()` is thread-safe
+            // per Apple's NSWindow docs.
+            #[cfg(target_os = "macos")]
+            {
+                let closed = CURRENT_WINDOW.with(|cell| {
+                    let mut slot = cell.borrow_mut();
+                    if let Some(w) = slot.take() {
+                        #[expect(unsafe_code, reason = "NSWindow.close is one of the AppKit methods documented as thread-safe")]
+let _: () = unsafe { objc2::msg_send![&w, close] };
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if closed {
+                    info!("ring close requested — window closed");
+                } else {
+                    info!("ring close requested — no window open");
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                info!("ring close requested — non-macOS no-op");
+            }
         }
     }
     writeln!(stream, "ok")?;
     Ok(())
+}
+
+/// Currently-open ring window, if any. The Open command stores here; the
+/// Close command reads + drops from any thread (NSWindow.close() is one of
+/// the few AppKit methods documented as thread-safe).
+#[cfg(target_os = "macos")]
+thread_local! {
+    static CURRENT_WINDOW: std::cell::RefCell<
+        Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>,
+    > = std::cell::RefCell::new(None);
 }
 
 fn init_tracing() {

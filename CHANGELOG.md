@@ -10,12 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - *(actions-ring)* first public Actions Ring V1 (macOS): up to 8 slots per
-  ring, one level of folders, `text:` / `emoji:` / `lucide:` / `~/path`
-  icon overrides. Schema (`Action::OpenActionsRing(String)`,
+  ring, text-rendering fallback. Schema (`Action::OpenActionsRing(String)`,
   `Ring`/`RingSlot`/`RingSlotKind`/`IconSource`) lives in
   `openlogi-core::ring`. Hook captures the cursor on press; agent routes
   through a `tokio::sync::mpsc` channel; new `openlogi-ring` binary
   renders the borderless NSWindow.
+
+### Known V1 limitations (follow-ups tracked in `progress.md`)
+
+- GUI `Ring` tab is a scaffold only — slot editor, first-bind modal and
+  live preview land in a follow-up. The TOML-config path is fully
+  working today.
+- Folder slots are parseable in TOML but clicking one is a no-op in
+  V1 (sub-ring expansion ships in a follow-up).
+- Icon sources other than text (`IconSource::File`/`Emoji`/`Lucide`)
+  are accepted by the schema but the renderer only paints the
+  text/label fallback today. PNG / emoji / lucide rendering ships in
+  a follow-up.
+- ESC and trigger re-press do not yet close the ring (× click works).
 
 ## [0.6.18](https://github.com/AprilNEA/OpenLogi/compare/openlogi-core-v0.6.17...openlogi-core-v0.6.18) - 2026-06-29
 

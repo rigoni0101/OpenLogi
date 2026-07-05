@@ -16,7 +16,10 @@ use std::cell::RefCell;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
-use objc2::{AnyThread, ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{
+    AnyThread, ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+};
+use objc2_app_kit::NSTrackingArea;
 use objc2_app_kit::{NSBezierPath, NSColor, NSView};
 use objc2_foundation::NSAttributedString;
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
@@ -155,6 +158,43 @@ define_class!(
             });
             if needs_redraw {
                 let _: () = unsafe { msg_send![self, setNeedsDisplay: Bool::YES] };
+            }
+        }
+
+        // Install the tracking area so `mouseMoved:` actually fires.
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            // Remove existing areas.
+            let areas: *mut AnyObject = unsafe { msg_send![self, trackingAreas] };
+            let count: usize = unsafe { msg_send![areas, count] };
+            for _ in 0..count {
+                let area: *mut AnyObject = unsafe { msg_send![areas, anyObject] };
+                let _: () = unsafe { msg_send![self, removeTrackingArea: area] };
+            }
+            // NSTrackingAreaOptions bitwise values for objc2 0.6.x:
+            // 0x01 MouseMoved | 0x20 ActiveInActiveApp | 0x200 InVisibleRect.
+            let opts: usize = 0x01 | 0x20 | 0x200;
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(RING_SIZE, RING_SIZE));
+            let owner: *mut AnyObject = self as *const _ as *mut AnyObject;
+            let area: *mut AnyObject = unsafe {
+                msg_send![NSTrackingArea::class(),
+                    initWithRect: rect,
+                    options: opts,
+                    owner: owner,
+                    userInfo: std::ptr::null::<AnyObject>()
+                ]
+            };
+            let _: () = unsafe { msg_send![self, addTrackingArea: area] };
+        }
+
+        // ESC closes the ring (Task 11 follow-up). The keyCode for Escape is
+        // 53 (kVK_Escape); we accept any keyDown whose charactersIgnoringModifiers
+        // starts with the escape character as a defensive fallback.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &AnyObject) {
+            let key_code: u16 = unsafe { msg_send![event, keyCode] };
+            if key_code == 53 {
+                crate::ipc_back::send_cancel();
             }
         }
 

@@ -26,14 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are accepted by the schema but the renderer only paints the
   text/label fallback today. PNG / emoji / lucide rendering ships in
   a follow-up.
-- Re-press of the trigger: the agent toggles its `ring_open` flag and
-  sends `RingCommand::Close`, but the ring binary logs it as a no-op
-  (window self-drops after the Open path's 1s sleep). Visual
-  close-while-open lands when the ring binary adopts a real
-  `NSApp.run()` loop.
-- GUI Ring tab: live preview + slot list + first-bind callout land in
-  V1. Slot-level picker commits `Action::Copy` as a placeholder; a
-  real slot-level popover ships in a follow-up.
+- GUI Ring tab: live preview + slot list + first-bind callout (with
+  a functional "Bind Back → Open Actions Ring" button) land in V1.
+  Slot-level picker commits `Action::Copy` as a placeholder; a real
+  slot-level popover ships in a follow-up.
 
 ## [0.6.18](https://github.com/AprilNEA/OpenLogi/compare/openlogi-core-v0.6.17...openlogi-core-v0.6.18) - 2026-06-29
 

@@ -59,6 +59,11 @@ Things OpenLogi does that Options+ won't:
   role — the dedicated Gesture Button, middle, back, or forward — with per-direction swipe
   bindings, or turn gestures off entirely. Options+ pins the gesture role to
   the dedicated Gesture Button.
+- **Open the Actions Ring.** Bind a button to `OpenActionsRing` and a
+  Logi-style radial menu appears at the cursor with up to 8 slots. Each
+  slot is either an action (any of the 41 built-in actions or a custom
+  keyboard shortcut) or a folder that opens a sub-ring. Optional PNG /
+  emoji / text icons per slot.
 - **Keep config in plain text.** Everything is one TOML file you can read,
   diff, version-control, and copy between machines.
 - **Script it.** A real CLI: device inventory, asset prefetch, and on-device

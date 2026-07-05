@@ -68,3 +68,45 @@ brightness = 80
 Action names are the catalog's variant names (`LeftClick`, `MouseBack`,
 `Copy`, `PlayPause`, `CycleDpiPresets`, …); recorded keyboard shortcuts
 serialize as a `CustomShortcut` table written by the GUI's recorder.
+
+## Actions Ring (V1, macOS)
+
+Each device has one Actions Ring, addressed by id (V1 always `"primary"`).
+Bind any rebindable button to `Action::OpenActionsRing("primary")` — the
+ring window opens at the cursor with up to 8 slots in a compass layout.
+Each slot is either an `Action` (any of the 41 built-in actions plus
+`CustomShortcut`) or a `Folder` (a sub-ring with its own slots, one level
+deep).
+
+```toml
+[devices.2b042.bindings]
+Back = { OpenActionsRing = "primary" }
+
+[devices.2b042.action_rings.primary]
+
+[[devices.2b042.action_rings.primary.slots]]
+kind = "Action"
+action = "Copy"
+
+[[devices.2b042.action_rings.primary.slots]]
+kind = "Action"
+action = "Paste"
+icon  = "/Users/me/icons/paste.png"   # text: | emoji: | lucide:name | /abs | ~/
+
+[[devices.2b042.action_rings.primary.slots]]
+kind = "Folder"
+label = "Mídia"
+icon  = "emoji:🎵"
+
+[[devices.2b042.action_rings.primary.subslots]]
+parent = 2   # 0-based index of the parent slot in `slots`
+[[devices.2b042.action_rings.primary.subslots.slots]]
+kind = "Action"
+action = "PlayPause"
+icon  = "emoji:⏯"
+```
+
+Icon forms: `text:LABEL`, `emoji:G`, `lucide:name`, `/abs/path.png`,
+`~/...`. Omit the field to fall back to the action's default icon
+(text for `Action`, label for `Folder`). At most 8 slots per ring and 8
+sub-slots per folder — anything beyond is silently ignored.

@@ -12,17 +12,25 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
+use openlogi_core::ring::RingSlot;
+
+use crate::view::RingView;
+
 /// Side length of the ring window in points (square).
 pub const RING_SIZE: f64 = 320.0;
 /// Half-side — used by both the edge-clamp math and the slot layout.
 pub const HALF: f64 = RING_SIZE / 2.0;
 /// Radius of the central "×" cancel button.
-#[allow(dead_code, reason = "consumed by the slot/click view in a later task")]
 pub const CENTER_BUTTON_RADIUS: f64 = 18.0;
 
-/// Show the ring window centred at `(x, y)`, clamped to the cursor's screen.
-/// Returns the window and its view-local centre point.
-pub fn show_ring_window(x: f64, y: f64) -> Result<(Retained<NSWindow>, NSPoint)> {
+/// Show the ring window centred at `(x, y)`, clamped to the cursor's screen,
+/// with `slots` painted by an `RingView` content view. Returns the window
+/// (caller drops it to close).
+pub fn show_ring_window(
+    slots: Vec<RingSlot>,
+    x: f64,
+    y: f64,
+) -> Result<Retained<NSWindow>> {
     let mtm = MainThreadMarker::new().context("ring window must be created on the main thread")?;
     let screen = NSScreen::screens(mtm)
         .into_iter()
@@ -60,10 +68,16 @@ pub fn show_ring_window(x: f64, y: f64) -> Result<(Retained<NSWindow>, NSPoint)>
         NSWindowCollectionBehavior::FullScreenAuxiliary
             | NSWindowCollectionBehavior::Stationary,
     );
+
+    // Install the ring's content view (Task 10).
+    RingView::clear_state();
+    let view = RingView::show(slots, mtm);
+    window.setContentView(Some(&view));
+    window.setInitialFirstResponder(Some(&view));
+
     window.orderFrontRegardless();
 
-    let center = NSPoint::new(HALF, HALF);
-    Ok((window, center))
+    Ok(window)
 }
 
 /// Shift the desired centre so the entire RING_SIZE square fits inside

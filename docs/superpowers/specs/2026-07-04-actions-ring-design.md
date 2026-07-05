@@ -33,7 +33,7 @@ Add to OpenLogi an Actions Ring equivalent to Logitech Options+ for the MX Maste
 
 | Crate | Change |
 |-------|--------|
-| `openlogi-core` | New module `ring.rs` (`Ring`, `RingSlot`, `RingSlotKind`, `IconSource`) + new variant `Action::OpenActionsRing(&'static str)` (frozen name) + helper `geometry::slot_centers(radius, n=8)` reused by Core / Ring binary / GUI. `Config` gains `action_rings: BTreeMap<String, Ring>` per `DeviceIdentity`. |
+| `openlogi-core` | New module `ring.rs` (`Ring`, `RingSlot`, `RingSlotKind`, `IconSource`) + new variant `Action::OpenActionsRing(String)` (frozen name; `String` because `Action` is serde-untagged and the existing `Binding`/`RawDeviceConfig`/`RoundtripWrapper` wrappers all carry `Action` by value — a borrowed `&'static str` payload would force `Deserialize<'static>` and break every wrapper) + helper `geometry::slot_centers(radius, n=8)` reused by Core / Ring binary / GUI. `Config` gains `action_rings: BTreeMap<String, Ring>` per `DeviceIdentity`. |
 | `openlogi-agent-core` | `dispatch_action` recognises `OpenActionsRing` → writes to the ring-binary socket. `MouseEvent::Button` carries cursor coordinates on macOS (read from `CGEvent.location` in `translate`). |
 | `openlogi-agent` (macOS) | New `ring_client` module (socket client + LaunchServices spawn helper). |
 | `openlogi-gui` | New `DetailTab::Ring` (always visible for mouse devices), `ring_editor` view + slot editor + first-bind modal. |

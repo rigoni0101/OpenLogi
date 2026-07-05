@@ -1,11 +1,17 @@
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct RingRequest {
-    pub device_key: String,
-    pub ring_id: String,
-    pub x: f32,
-    pub y: f32,
+pub enum RingRequest {
+    /// Show the ring at `(x, y)`.
+    Open {
+        device_key: String,
+        ring_id: String,
+        x: f32,
+        y: f32,
+    },
+    /// A second press of the trigger while a ring is already on screen —
+    /// the ring binary should close its window.
+    Close,
 }
 
 /// Sender half. Cheap to clone. The hook callback calls `send` (sync,
@@ -25,9 +31,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn request_roundtrips_through_channel() {
+    fn open_request_carries_device_key_and_cursor() {
         let (tx, mut rx) = channel();
-        tx.send(RingRequest {
+        tx.send(RingRequest::Open {
             device_key: "2b042".into(),
             ring_id: "primary".into(),
             x: 100.0,
@@ -35,21 +41,35 @@ mod tests {
         })
         .expect("send");
         let got = rx.try_recv().expect("recv");
-        assert_eq!(got.device_key, "2b042");
-        assert_eq!(got.ring_id, "primary");
-        assert_eq!(got.x, 100.0);
+        match got {
+            RingRequest::Open { device_key, ring_id, x, y } => {
+                assert_eq!(device_key, "2b042");
+                assert_eq!(ring_id, "primary");
+                assert_eq!(x, 100.0);
+                assert_eq!(y, 200.0);
+            }
+            _ => panic!("expected Open"),
+        }
+    }
+
+    #[test]
+    fn close_request_carries_no_payload() {
+        let (tx, mut rx) = channel();
+        tx.send(RingRequest::Close).expect("send");
+        let got = rx.try_recv().expect("recv");
+        assert_eq!(got, RingRequest::Close);
     }
 
     #[test]
     fn hook_callback_path_does_not_block_when_receiver_drops() {
         let (tx, rx) = channel();
         drop(rx);
-        let result = tx.send(RingRequest {
+        let r = tx.send(RingRequest::Open {
             device_key: "k".into(),
             ring_id: "primary".into(),
             x: 0.0,
             y: 0.0,
         });
-        assert!(result.is_err(), "send must error when receiver dropped");
+        assert!(r.is_err(), "send must error when receiver dropped");
     }
 }

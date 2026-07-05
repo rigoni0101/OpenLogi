@@ -21,13 +21,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GUI `Ring` tab is a scaffold only — slot editor, first-bind modal and
   live preview land in a follow-up. The TOML-config path is fully
   working today.
-- Folder slots are parseable in TOML but clicking one is a no-op in
-  V1 (sub-ring expansion ships in a follow-up).
+- Folder clicks expand the sub-ring **in-place** (no IPC re-open).
+  This is correct for V1 but means ESC pops back one level rather
+  than closing; a clean close requires the ring binary's main loop
+  (post-V1).
 - Icon sources other than text (`IconSource::File`/`Emoji`/`Lucide`)
   are accepted by the schema but the renderer only paints the
   text/label fallback today. PNG / emoji / lucide rendering ships in
   a follow-up.
-- ESC and trigger re-press do not yet close the ring (× click works).
+- Re-press of the trigger: the agent toggles its `ring_open` flag and
+  sends `RingCommand::Close`, but the ring binary logs it as a no-op
+  (window self-drops after the Open path's 1s sleep). Visual
+  close-while-open lands when the ring binary adopts a real
+  `NSApp.run()` loop.
 
 ## [0.6.18](https://github.com/AprilNEA/OpenLogi/compare/openlogi-core-v0.6.17...openlogi-core-v0.6.18) - 2026-06-29
 

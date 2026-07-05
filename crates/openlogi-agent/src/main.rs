@@ -150,7 +150,8 @@ async fn run(config: Config) {
     // moved out from under the poller.
     #[cfg(unix)]
     if let Some(ring_rx) = orchestrator.lock().await.take_ring_receiver() {
-        ring_poller::spawn(ring_rx, Arc::clone(&orchestrator));
+        let ring_open = orchestrator.lock().await.shared().ring_open.clone();
+        ring_poller::spawn(ring_rx, Arc::clone(&orchestrator), ring_open);
     }
     let shared = orchestrator.lock().await.shared();
     let hook_installed = Arc::new(AtomicBool::new(false));
@@ -239,6 +240,7 @@ async fn run(config: Config) {
                         shared.capture_channel.clone(),
                         Some(shared.ring_channel.clone()),
                         shared.current_device_key.clone(),
+                        shared.ring_open.clone(),
                     );
                     hook_installed.store(hook.is_some(), Ordering::Relaxed);
                 }

@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use openlogi_agent_core::ipc::{FoundDevice, PairingCommandError, PairingUpdate};
@@ -274,6 +274,7 @@ mod tests {
             receiver_access: ReceiverAccess::default(),
             current_device_key: Arc::new(RwLock::new(None)),
             ring_channel: ring_tx,
+            ring_open: Arc::new(AtomicBool::new(false)),
         }
     }
 

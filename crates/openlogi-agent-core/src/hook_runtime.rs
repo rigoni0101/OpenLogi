@@ -104,6 +104,7 @@ pub fn start(
     capture: CaptureChannel,
     ring_channel: Option<RingChannel>,
     current_device_key: Arc<RwLock<Option<String>>>,
+    ring_open: Arc<std::sync::atomic::AtomicBool>,
 ) -> Option<Hook> {
     if !Hook::has_accessibility() {
         warn!(
@@ -175,6 +176,16 @@ pub fn start(
             // MUST NOT be reached for this variant. Tested by
             // `dispatch_action_for_open_actions_ring_is_a_noop` below.
             if let Action::OpenActionsRing(ring_id) = action {
+                // Toggle: if a ring is already on screen, this press closes
+                // it. Otherwise, open at the cursor. The flag is cleared by
+                // the ring binary's Close reply (via the callback socket) or
+                // by a 5-second watchdog in the IPC poller.
+                if ring_open.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                    if let Some(tx) = ring_channel.as_ref() {
+                        let _ = tx.send(crate::ring::RingRequest::Close);
+                    }
+                    return EventDisposition::Suppress;
+                }
                 let device_key = current_device_key
                     .read()
                     .ok()
@@ -184,6 +195,7 @@ pub fn start(
                         button = %id,
                         "ring request dropped — no current device selected",
                     );
+                    ring_open.store(false, std::sync::atomic::Ordering::Release);
                     return EventDisposition::Suppress;
                 };
                 let Some((x, y)) = cursor else {
@@ -191,15 +203,19 @@ pub fn start(
                         button = %id,
                         "ring request dropped — no cursor on button event",
                     );
+                    ring_open.store(false, std::sync::atomic::Ordering::Release);
                     return EventDisposition::Suppress;
                 };
                 if let Some(tx) = ring_channel.as_ref() {
-                    let _ = tx.send(crate::ring::RingRequest {
+                    let _ = tx.send(crate::ring::RingRequest::Open {
                         device_key,
                         ring_id,
                         x: x as f32,
                         y: y as f32,
                     });
+                } else {
+                    // No receiver — clear the flag we just optimistically set.
+                    ring_open.store(false, std::sync::atomic::Ordering::Release);
                 }
                 return EventDisposition::Suppress;
             }

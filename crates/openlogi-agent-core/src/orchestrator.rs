@@ -11,7 +11,7 @@
 //! (still valid) values — exactly the GUI's "window never opened" behaviour.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, RwLock};
 
 use openlogi_core::config::Config;
@@ -69,6 +69,12 @@ pub struct SharedRuntime {
     /// Sender half of the ring IPC channel. The hook enqueues a `RingRequest`
     /// per `Action::OpenActionsRing` press; the IPC poller drains it (Task 7).
     pub ring_channel: RingChannel,
+    /// True while a ring window is currently on screen. The hook flips this
+    /// to decide whether a press should `Open` (false→true) or `Close`
+    /// (true→false) the ring. The ring binary must ack Close via the
+    /// callback socket so this flag returns to false; if the binary dies,
+    /// a stale `true` is cleared by a 5-second watchdog in the IPC poller.
+    pub ring_open: Arc<AtomicBool>,
 }
 
 /// Owns the config + device selection and keeps [`SharedRuntime`] in sync.
@@ -124,6 +130,7 @@ impl Orchestrator {
             receiver_access: ReceiverAccess::default(),
             current_device_key: Arc::new(RwLock::new(None)),
             ring_channel: ring_tx,
+            ring_open: Arc::new(AtomicBool::new(false)),
         };
         let orch = Self {
             config,

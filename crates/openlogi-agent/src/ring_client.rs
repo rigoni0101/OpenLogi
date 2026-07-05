@@ -15,12 +15,14 @@ use openlogi_core::paths::ring_socket_path;
 use openlogi_core::ring::OpenRing;
 use serde::{Deserialize, Serialize};
 
-/// Placeholder for the reverse channel (`openlogi-ring` → agent) carrying the
-/// bound `Action` after a slot pick. Unused in V1 — the listener for the
-/// callback socket is wired by Task 11.
-#[allow(dead_code, reason = "Task 11 wires the callback socket listener")]
+/// Tagged wire command from agent → ring binary.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Closed {}
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RingCommand {
+    Open(OpenRing),
+    /// Close the currently-open ring (re-press of the trigger).
+    Close,
+}
 
 /// Connect to the `openlogi-ring` listener socket and deliver one request.
 /// Writes a newline-terminated ASCII length prefix followed by the JSON body;
@@ -28,13 +30,25 @@ pub struct Closed {}
 /// 500ms — the ring binary should be immediate, so any longer and it isn't
 /// alive (or the OS is wedged on its display link).
 pub fn try_open(req: OpenRing) -> Result<()> {
+    try_send(&RingCommand::Open(req))
+}
+
+/// Best-effort `Close` dispatch — failures are logged at debug and the
+/// poller's 5-second watchdog re-clears the `ring_open` flag.
+pub fn try_send_close() {
+    if let Err(e) = try_send(&RingCommand::Close) {
+        tracing::debug!(error = %e, "ring close dispatch failed");
+    }
+}
+
+fn try_send(cmd: &RingCommand) -> Result<()> {
     let path = ring_socket_path()?;
     let mut stream =
         UnixStream::connect(&path).with_context(|| format!("connect to {}", path.display()))?;
     stream
         .set_write_timeout(Some(Duration::from_millis(500)))
         .context("set ring socket write timeout")?;
-    let body = serde_json::to_vec(&req).context("serialise OpenRing")?;
+    let body = serde_json::to_vec(cmd).context("serialise RingCommand")?;
     writeln!(stream, "{}", body.len()).context("write ring length prefix")?;
     stream.write_all(&body).context("write ring body")?;
     Ok(())

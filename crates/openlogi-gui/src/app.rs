@@ -71,6 +71,8 @@ enum DetailTab {
     Pointer,
     /// RGB lighting — color, brightness, on/off.
     Lighting,
+    /// Actions Ring editor (macOS only in V1).
+    Ring,
     /// Device info and configuration.
     Device,
 }
@@ -108,6 +110,11 @@ impl DetailTab {
         if caps.lighting {
             tabs.push(Self::Lighting);
         }
+        // Ring tab: only for pointer devices that can remap buttons (same
+        // gate as the Buttons tab — keyboards don't have an Actions Ring).
+        if caps.buttons {
+            tabs.push(Self::Ring);
+        }
         tabs.push(Self::Device);
         tabs
     }
@@ -125,6 +132,7 @@ impl DetailTab {
             Self::Buttons => tr!("Buttons"),
             Self::Pointer => tr!("Pointer"),
             Self::Lighting => tr!("Lighting"),
+            Self::Ring => tr!("Ring"),
             Self::Device => tr!("Device"),
         }
     }
@@ -916,6 +924,7 @@ fn detail_content(
         DetailTab::Buttons => buttons_tab(mouse_model).into_any_element(),
         DetailTab::Pointer => pointer_tab(dpi_panel, smartshift_panel, pal, cx).into_any_element(),
         DetailTab::Lighting => lighting_tab(lighting_panel, pal).into_any_element(),
+        DetailTab::Ring => ring_panel(pal, cx).into_any_element(),
         DetailTab::Device => device_tab(pal, cx).into_any_element(),
     }
 }
@@ -1125,6 +1134,29 @@ fn device_tab(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
                 .gap_3()
                 .child(device_details_card(pal, cx))
                 .child(configuration_card(pal, cx)),
+        )
+}
+
+/// Ring tab: Actions Ring editor. Tasks 14–16 fill in the live preview,
+/// slot editor, and first-bind modal.
+fn ring_panel(pal: Palette, _cx: &mut Context<AppView>) -> impl IntoElement {
+    v_flex()
+        .flex_1()
+        .w_full()
+        .min_h_0()
+        .items_center()
+        .overflow_y_scrollbar()
+        .p_6()
+        .child(
+            panel_card(
+                tr!("Ring"),
+                IconName::CircleDot,
+                pal,
+                div()
+                    .text_color(pal.text_muted)
+                    .child(tr!("Ring editor — coming soon"))
+                    .into_any_element(),
+            ),
         )
 }
 

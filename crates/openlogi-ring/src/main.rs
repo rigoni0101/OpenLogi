@@ -18,6 +18,9 @@ use openlogi_core::ring::OpenRing;
 #[cfg(unix)]
 use tracing::{info, warn};
 
+#[cfg(target_os = "macos")]
+mod window;
+
 fn main() -> Result<()> {
     init_tracing();
     #[cfg(unix)]
@@ -63,7 +66,18 @@ fn handle_connection(mut stream: UnixStream) -> Result<()> {
     reader.read_exact(&mut body)?;
     let open: OpenRing = serde_json::from_slice(&body)?;
     info!(slots = open.slots.len(), x = open.x, y = open.y, "ring open requested");
-    // Task 9 wires the NSWindow render here. Until then, just ack.
+    #[cfg(target_os = "macos")]
+    {
+        let (_window, _center) = window::show_ring_window(open.x as f64, open.y as f64)
+            .context("show ring window")?;
+        // Brief sleep so the window has time to draw before we drop it.
+        // Task 10+ will replace this with the actual NSView + run loop.
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = open;
+    }
     writeln!(stream, "ok")?;
     Ok(())
 }

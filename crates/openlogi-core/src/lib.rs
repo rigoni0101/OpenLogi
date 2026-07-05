@@ -10,4 +10,5 @@ pub mod config;
 pub mod device;
 pub mod diagnostics;
 pub mod paths;
+pub mod ring;
 pub mod single_instance;

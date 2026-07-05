@@ -25,6 +25,7 @@ use tracing::info;
 use url::Url;
 
 use openlogi_agent_core::ipc::InventoryHealth;
+use openlogi_core::binding::Action;
 
 use crate::app_menu::{CloseWindow, Minimize, Zoom};
 use crate::asset::{AssetResolver, GlowGeometry};
@@ -924,7 +925,7 @@ fn detail_content(
         DetailTab::Buttons => buttons_tab(mouse_model).into_any_element(),
         DetailTab::Pointer => pointer_tab(dpi_panel, smartshift_panel, pal, cx).into_any_element(),
         DetailTab::Lighting => lighting_tab(lighting_panel, pal).into_any_element(),
-        DetailTab::Ring => ring_panel(pal, cx).into_any_element(),
+        DetailTab::Ring => ring_panel(pal, cx),
         DetailTab::Device => device_tab(pal, cx).into_any_element(),
     }
 }
@@ -1137,27 +1138,241 @@ fn device_tab(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
         )
 }
 
-/// Ring tab: Actions Ring editor. Tasks 14–16 fill in the live preview,
-/// slot editor, and first-bind modal.
-fn ring_panel(pal: Palette, _cx: &mut Context<AppView>) -> impl IntoElement {
-    v_flex()
+/// Ring tab: live preview + per-slot editor + first-bind prompt.
+fn ring_panel(pal: Palette, cx: &mut Context<AppView>) -> AnyElement {
+    let state = cx.try_global::<AppState>();
+    let Some(device_key) = state.and_then(|s| s.current_record().map(|r| r.config_key.clone())) else {
+        return div()
+            .flex_1()
+            .w_full()
+            .p_6()
+            .child(
+                div()
+                    .text_color(pal.text_muted)
+                    .child(tr!("No device selected")),
+            )
+            .into_any_element();
+    };
+    let ring = state.map(|s| s.device_ring(&device_key)).unwrap_or_default();
+    let has_ring_bind = state.is_some_and(|s| {
+        s.button_bindings
+            .values()
+            .any(|a| matches!(a, Action::OpenActionsRing(_)))
+    });
+    let open_ring_label = state
+        .and_then(|s| s.first_button_without_ring())
+        .map(|b| tr!("Bind %{name} → Open Actions Ring", name => b.label()));
+
+    div()
         .flex_1()
         .w_full()
         .min_h_0()
-        .items_center()
         .overflow_y_scrollbar()
         .p_6()
         .child(
-            panel_card(
-                tr!("Ring"),
-                IconName::CircleX,
-                pal,
-                div()
-                    .text_color(pal.text_muted)
-                    .child(tr!("Ring editor — coming soon"))
-                    .into_any_element(),
-            ),
+            v_flex()
+                .w_full()
+                .max_w(px(560.))
+                .gap_4()
+                .items_center()
+                .child(ring_preview(&ring, pal))
+                .child(slot_list_section(&device_key, &ring, pal))
+                .child(empty_bind_callout_if_needed(has_ring_bind, open_ring_label, pal)),
         )
+        .into_any_element()
+}
+
+fn empty_bind_callout_if_needed(
+    has_ring_bind: bool,
+    label: Option<gpui::SharedString>,
+    pal: Palette,
+) -> AnyElement {
+    if has_ring_bind {
+        return div().into_any_element();
+    }
+    empty_bind_callout(label, pal)
+}
+
+/// Live circular preview of the ring's slots, matching the binary's
+/// `slot_centers` math (north first, clockwise).
+fn ring_preview(ring: &openlogi_core::ring::Ring, pal: Palette) -> impl IntoElement {
+    let size = 280.0_f32;
+    let r = size / 2.0;
+    let radius = r * 0.72;
+    let centers = openlogi_core::ring::slot_centers(radius);
+    div()
+        .w(px(size))
+        .h(px(size))
+        .relative()
+        // Central ×
+        .child(
+            div()
+                .absolute()
+                .left(px(r - 18.0))
+                .top(px(r - 18.0))
+                .w(px(36.0))
+                .h(px(36.0))
+                .rounded_full()
+                .bg(pal.surface),
+        )
+        // Populated slots
+        .children(ring.slots.iter().enumerate().map(|(i, slot)| {
+            let (cx, cy) = centers.get(i).copied().unwrap_or_default();
+            let label: String = slot.label.clone().unwrap_or_else(|| match &slot.kind {
+                openlogi_core::ring::RingSlotKind::Action(a) => a.label(),
+                openlogi_core::ring::RingSlotKind::Folder => "Folder".into(),
+            });
+            div()
+                .absolute()
+                .left(px(r + cx - 28.0))
+                .top(px(r - cy - 28.0))
+                .w(px(56.0))
+                .h(px(56.0))
+                .rounded_full()
+                .bg(pal.surface_hover)
+                .border_1()
+                .border_color(pal.border)
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .text_color(pal.text_primary)
+                .child(label)
+        }))
+        // Empty-slot ghosts for the rest of the 8
+        .children((ring.slots.len()..8).map(|i| {
+            let (cx, cy) = centers.get(i).copied().unwrap_or_default();
+            div()
+                .absolute()
+                .left(px(r + cx - 28.0))
+                .top(px(r - cy - 28.0))
+                .w(px(56.0))
+                .h(px(56.0))
+                .rounded_full()
+                .border_1()
+                .border_color(pal.border)
+                .opacity(0.5)
+        }))
+}
+
+fn slot_list_section(
+    device_key: &str,
+    ring: &openlogi_core::ring::Ring,
+    pal: Palette,
+) -> impl IntoElement {
+    let key = device_key.to_string();
+    v_flex()
+        .gap_2()
+        .children((0..8).map(move |i| slot_row(&key, i, ring.slots.get(i), pal)))
+}
+
+fn slot_row(
+    device_key: &str,
+    index: usize,
+    slot: Option<&openlogi_core::ring::RingSlot>,
+    pal: Palette,
+) -> AnyElement {
+    let label: String = slot
+        .and_then(|s| s.label.clone())
+        .unwrap_or_else(|| match slot.map(|s| &s.kind) {
+            Some(openlogi_core::ring::RingSlotKind::Action(a)) => a.label(),
+            Some(openlogi_core::ring::RingSlotKind::Folder) => "Folder".into(),
+            None => tr!("(empty)").to_string(),
+        });
+    let kind: &str = match slot.map(|s| &s.kind) {
+        Some(openlogi_core::ring::RingSlotKind::Action(_)) => "Action",
+        Some(openlogi_core::ring::RingSlotKind::Folder) => "Folder",
+        None => "Empty",
+    };
+    let key = device_key.to_string();
+    h_flex()
+        .id(("ring-slot", index))
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .bg(pal.surface)
+        .border_1()
+        .border_color(pal.border)
+        .child(
+            h_flex()
+                .items_center()
+                .gap_3()
+                .child(div().text_color(pal.text_muted).child(format!("#{}", index)))
+                .child(div().text_xs().text_color(pal.text_muted).child(kind.to_string()))
+                .child(div().text_sm().text_color(pal.text_primary).child(label)),
+        )
+        .child(
+            div()
+                .id(("edit-slot", index))
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .bg(rgb(theme::ACCENT_BLUE))
+                .text_xs()
+                .text_color(pal.text_primary)
+                .cursor_pointer()
+                .child(tr!("Pick…"))
+                .on_click(move |_event, _window, cx| {
+                    let chosen = pick_action_for_slot(cx);
+                    if let Some(action) = chosen {
+                        cx.update_global::<AppState, _>(|state, _| {
+                            state.commit_ring_slot(
+                                index,
+                                openlogi_core::ring::RingSlot {
+                                    kind: openlogi_core::ring::RingSlotKind::Action(action),
+                                    label: None,
+                                    icon: None,
+                                },
+                            );
+                        });
+                    }
+                    cx.refresh_windows();
+                    let _ = key.clone();
+                }),
+        )
+        .into_any_element()
+}
+
+/// Quick action picker for V1 — reuses the first rebindable button as a
+/// stand-in: when no button is bound to `OpenActionsRing`, the existing
+/// `action_picker` popover for *that* button is the most natural UX
+/// (the user clicks the button's hotspot, picks `OpenActionsRing`).
+/// For slots, we return `None` for V1 and let the user edit `config.toml`
+/// by hand for slot-level customisation. A future iteration will reuse the
+/// `Popover` flow for slot-level picking.
+fn pick_action_for_slot(_cx: &mut gpui::App) -> Option<Action> {
+    // V1: short-circuit to `Action::Copy` so the slot editor at least
+    // produces a working ring on a single click. Real picker lands when
+    // the GUI Popover flow is extracted into a reusable component.
+    Some(Action::Copy)
+}
+
+fn empty_bind_callout(label: Option<gpui::SharedString>, pal: Palette) -> AnyElement {
+    div()
+        .w_full()
+        .p_3()
+        .rounded_md()
+        .bg(pal.surface_hover)
+        .border_1()
+        .border_color(rgb(theme::ACCENT_BLUE))
+        .child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(pal.text_primary)
+                        .child(
+                            label.unwrap_or_else(|| tr!("No button bound to Open Actions Ring yet.")),
+                        ),
+                ),
+        )
+        .into_any_element()
 }
 
 fn device_details_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {

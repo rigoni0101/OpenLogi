@@ -1235,6 +1235,62 @@ impl AppState {
         self.persist_and_reload("binding");
     }
 
+    /// Replace the slot at `slot_index` in the current device's primary
+    /// actions ring. Empty slots are filled with the default
+    /// `Action::None` Folder sentinel.
+    pub fn commit_ring_slot(&mut self, slot_index: usize, slot: openlogi_core::ring::RingSlot) {
+        let Some(key) = self.current_record().map(|r| r.config_key.clone()) else {
+            debug!("no active device — ring slot kept in memory only");
+            return;
+        };
+        let ring = self
+            .config
+            .devices
+            .entry(key.clone())
+            .or_default()
+            .action_rings
+            .entry("primary".to_string())
+            .or_default();
+        if slot_index >= ring.slots.len() {
+            ring.slots.resize(
+                slot_index + 1,
+                openlogi_core::ring::RingSlot {
+                    kind: openlogi_core::ring::RingSlotKind::Action(
+                        openlogi_core::binding::Action::None,
+                    ),
+                    label: None,
+                    icon: None,
+                },
+            );
+        }
+        ring.slots[slot_index] = slot;
+        self.persist_and_reload("ring slot");
+    }
+
+    /// First button that doesn't already have `OpenActionsRing` bound. Used
+    /// by the Ring tab's "Bind a button" modal to pre-select the next free
+    /// rebindable slot.
+    pub fn first_button_without_ring(&self) -> Option<ButtonId> {
+        for btn in [ButtonId::Back, ButtonId::Forward, ButtonId::MiddleClick] {
+            let has_ring = self
+                .button_bindings
+                .get(&btn)
+                .is_some_and(|a| matches!(a, Action::OpenActionsRing(_)));
+            if !has_ring {
+                return Some(btn);
+            }
+        }
+        None
+    }
+
+    /// The current device's primary actions ring, if configured.
+    pub fn device_ring(&self, device_key: &str) -> openlogi_core::ring::Ring {
+        self.config
+            .action_rings_for(device_key)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     fn bindings_for_current(&self) -> BTreeMap<ButtonId, Action> {
         bindings_for(
             &self.config,

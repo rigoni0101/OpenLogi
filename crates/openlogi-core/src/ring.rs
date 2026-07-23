@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use serde::de::{Deserializer, Error as _, Visitor};
+use serde::ser::{SerializeMap, Serializer};
 
 use crate::binding::Action;
 
@@ -10,9 +13,78 @@ pub struct Ring {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<RingSlot>,
     /// Sub-slots, keyed by the parent slot's 0-based index in `slots`.
-    /// `BTreeMap` keeps the wire form stable and order-independent.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Wire-form keys are JSON strings (JSON object keys are always strings),
+    /// deserialised through a small helper that accepts both `"2"` (from a
+    /// serde-generated payload) and bare `2` (object-key form). On the wire
+    /// out, keys serialise as numeric JSON strings — round-trippable without
+    /// losing the `u8` integer semantics. `<u8, _>` keeps the in-memory type
+    /// cheap (no `String` allocation per lookup).
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        with = "btreemap_u8_keys",
+    )]
     pub sub: BTreeMap<u8, Vec<RingSlot>>,
+}
+
+/// `<u8, V>` map serialised with **string-encoded integer keys** (`"0"`,
+/// `"1"`, …) and deserialised from either string or numeric keys.
+mod btreemap_u8_keys {
+    use super::*;
+
+    pub fn serialize<S: Serializer, V: Serialize>(
+        m: &BTreeMap<u8, V>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut map = s.serialize_map(Some(m.len()))?;
+        for (k, v) in m {
+            map.serialize_entry(&k.to_string(), v)?;
+        }
+        map.end()
+    }
+
+    pub struct U8KeyVisitor;
+
+    impl<'de> Visitor<'de> for U8KeyVisitor {
+        type Value = u8;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a u8 slot index")
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            v.parse::<u8>()
+                .map_err(|_| E::custom(format!("invalid u8 slot index: {v:?}")))
+        }
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+            u8::try_from(v).map_err(|_| E::custom(format!("u8 overflow: {v}")))
+        }
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+            u8::try_from(v).map_err(|_| E::custom(format!("negative slot index: {v}")))
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
+        d: D,
+    ) -> Result<BTreeMap<u8, V>, D::Error> {
+        struct MapVisitor<V> {
+            _v: std::marker::PhantomData<V>,
+        }
+        impl<'de, V: Deserialize<'de>> Visitor<'de> for MapVisitor<V> {
+            type Value = BTreeMap<u8, V>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map of slot index to sub-slots")
+            }
+            fn visit_map<M: serde::de::MapAccess<'de>>(self, mut m: M) -> Result<Self::Value, M::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((k, v)) = m.next_entry::<String, V>()? {
+                    let key = k.parse::<u8>()
+                        .map_err(|_| M::Error::custom(format!("invalid u8 slot index: {k:?}")))?;
+                    out.insert(key, v);
+                }
+                Ok(out)
+            }
+        }
+        d.deserialize_map(MapVisitor { _v: std::marker::PhantomData })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
